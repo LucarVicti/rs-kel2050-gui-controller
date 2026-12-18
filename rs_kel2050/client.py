@@ -395,8 +395,9 @@ class KEL2050Client:
             ser.write(payload)
             ser.flush()
             data = ser.read_until(expected=expected, size=max_bytes)
-            if not data:
-                data = ser.read(max_bytes)
+            waiting = getattr(ser, "in_waiting", 0)
+            if not data and waiting > 0:
+                data = ser.read(min(max_bytes, waiting))
             return data
 
     def query_text(self, command: str) -> str:

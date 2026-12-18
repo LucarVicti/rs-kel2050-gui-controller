@@ -57,6 +57,28 @@ class TestSequenceLogic(unittest.TestCase):
             generate_sweep_steps("OFF", 0.0, 5.0, 1.0, 1.0)
         with self.assertRaises(ValueError):
             generate_sweep_steps("CC", 0.0, 5.0, 0.0, 1.0)
+        with self.assertRaises(ValueError):
+            generate_sweep_steps("CC", 0.0, 100.0, 0.1, 1.0)
+
+    def test_sequence_runner_calls_on_done_when_get_device_fails(self) -> None:
+        import threading
+        from rs_kel2050.sequence import SequenceRunner
+
+        done_msgs: list[str] = []
+        done_evt = threading.Event()
+
+        def fail_get_device():
+            raise RuntimeError("Device disconnected")
+
+        runner = SequenceRunner(
+            get_device=fail_get_device,
+            on_progress=lambda *_args: None,
+            on_done=lambda msg: (done_msgs.append(msg), done_evt.set()),
+        )
+        runner.start([{"mode": "CC", "value": 1.0, "duration": 1.0}], repeats=1, dwell=0.2, safe_stop=True)
+        self.assertTrue(done_evt.wait(timeout=2.0))
+        self.assertEqual(len(done_msgs), 1)
+        self.assertIn("Sequence Error", done_msgs[0])
 
 
 if __name__ == "__main__":

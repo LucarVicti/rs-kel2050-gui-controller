@@ -49,6 +49,9 @@ def generate_sweep_steps(
 
     direction = 1.0 if e_val >= s_val else -1.0
     delta = inc * direction
+    est_steps = int(math.floor(abs(e_val - s_val) / inc + 1e-6)) + 1
+    if est_steps > 500:
+        raise ValueError(f"Sweep would generate {est_steps} steps (maximum is 500). Increase the step increment.")
     steps: list[dict[str, object]] = []
     cur = s_val
     eps = inc * 1e-6
@@ -120,9 +123,10 @@ class SequenceRunner:
         self.pause_event.clear()
 
         def worker() -> None:
-            dev = self._get_device()
+            dev: Optional[KEL2050Client] = None
             cycle = 0
             try:
+                dev = self._get_device()
                 while not self.stop_event.is_set() and (repeats == 0 or cycle < repeats):
                     cycle += 1
                     cycle_lbl = f"Cycle {cycle}" + (f"/{repeats}" if repeats > 0 else "/∞")
@@ -177,7 +181,7 @@ class SequenceRunner:
             except Exception as exc:
                 final_msg = f"Sequence Error: {exc}"
             finally:
-                if safe_stop:
+                if safe_stop and dev is not None:
                     try:
                         dev.set_input(False)
                     except Exception:

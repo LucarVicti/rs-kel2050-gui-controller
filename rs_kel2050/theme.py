@@ -91,7 +91,6 @@ def configure_style(root: tk.Tk, theme_name: str) -> dict[str, str]:
         badge_on_bg, badge_on_fg = "#dff5ea", "#176746"
         badge_off_bg, badge_off_fg = "#fbe1e1", "#8d2d2d"
         text_bg, text_fg, insert_fg = "#e8edf3", "#111111", "#111111"
-        short_bg, short_fg, short_hover = "#f7dada", "#8d2d2d", "#f1c4c4"
     else:
         bg, card, card2 = "#151a20", "#1d242d", "#232c37"
         fg, muted = "#edf3f8", "#8f9dab"
@@ -100,7 +99,6 @@ def configure_style(root: tk.Tk, theme_name: str) -> dict[str, str]:
         badge_on_bg, badge_on_fg = "#16362f", "#98f2cb"
         badge_off_bg, badge_off_fg = "#43282c", "#ffc0c0"
         text_bg, text_fg, insert_fg = "#13171d", "#d7e3ec", "#ffffff"
-        short_bg, short_fg, short_hover = "#46262a", "#ffb3b3", "#5a3136"
 
     root.configure(bg=bg)
     colors = {

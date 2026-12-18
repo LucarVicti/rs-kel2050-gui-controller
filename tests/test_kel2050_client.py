@@ -55,6 +55,7 @@ class TestKEL2050Parsing(unittest.TestCase):
 class _DummySerial:
     def __init__(self, response: bytes = b"") -> None:
         self.is_open = True
+        self.in_waiting = 0
         self.response = response
         self.written: list[bytes] = []
         self.read_until_calls: list[bytes] = []

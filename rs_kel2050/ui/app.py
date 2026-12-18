@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import platform
 import queue
 import re
 import sys
@@ -98,6 +99,8 @@ class RSKEL2050App(tk.Tk):
         self.csv_btn: Optional[ttk.Button] = None
         self.live_chart: Optional[LiveChart] = None
         self.comm_led: Optional[CommLed] = None
+        self.setpoint_entry: Optional[ttk.Entry] = None
+        self.apply_setpoint_btn: Optional[ttk.Button] = None
         self._ah_total = 0.0
         self._wh_total = 0.0
         self._last_energy_ts: Optional[float] = None
@@ -179,7 +182,6 @@ class RSKEL2050App(tk.Tk):
         self.beep_var = tk.BooleanVar(value=True)
         self.lock_var = tk.BooleanVar(value=False)
         self.comp_var = tk.BooleanVar(value=False)
-        self.ext_trig_var = tk.StringVar(value="0 - OFF")
         self.limit_v_upp_var = tk.StringVar(value="80.000")
         self.limit_i_upp_var = tk.StringVar(value="85.000")
         self.limit_r_upp_var = tk.StringVar(value="7500.00")
@@ -290,12 +292,32 @@ class RSKEL2050App(tk.Tk):
 
         container.bind("<Configure>", _sync_scroll)
         self._scroll_canvas.bind("<Configure>", _sync_scroll)
-        self._scroll_canvas.bind_all(
-            "<MouseWheel>",
-            lambda e: self._scroll_canvas.yview_scroll(int(-1 * (e.delta / 120)), "units")
-            if self._scroll_canvas.winfo_height() < container.winfo_reqheight()
-            else None,
-        )
+
+        def _should_skip_scroll(widget: object) -> bool:
+            return isinstance(widget, (tk.Text, ttk.Treeview))
+
+        def _on_mousewheel(event: tk.Event) -> None:  # type: ignore[type-arg]
+            if self._scroll_canvas.winfo_height() >= container.winfo_reqheight():
+                return
+            if _should_skip_scroll(event.widget):
+                return
+            if platform.system() == "Darwin":
+                units = -int(event.delta)
+            else:
+                units = int(-event.delta / 120) or (-1 if event.delta > 0 else 1)
+            self._scroll_canvas.yview_scroll(units, "units")
+
+        def _on_linux_scroll(units: int, event: tk.Event) -> None:  # type: ignore[type-arg]
+            if self._scroll_canvas.winfo_height() >= container.winfo_reqheight():
+                return
+            if _should_skip_scroll(event.widget):
+                return
+            self._scroll_canvas.yview_scroll(units, "units")
+
+        self._scroll_canvas.bind_all("<MouseWheel>", _on_mousewheel)
+        if platform.system() == "Linux":
+            self._scroll_canvas.bind_all("<Button-4>", lambda e: _on_linux_scroll(-1, e))
+            self._scroll_canvas.bind_all("<Button-5>", lambda e: _on_linux_scroll(1, e))
 
         self.pages["Overview"] = build_overview_page(self, container)
         self.pages["Modes & Tests"] = build_modes_page(self, container)
@@ -616,7 +638,7 @@ class RSKEL2050App(tk.Tk):
         if self.live_chart is not None:
             self.live_chart.set_visible(key, self.chart_trace_vars[key].get())
 
-    def _disconnect(self) -> None:
+    def _disconnect(self, *, skip_safe_disconnect: bool = False, send_close_commands: bool = True) -> None:
         self._connecting = False
         self.seq_runner.stop(wait=True)
         self.stop_event.set()
@@ -624,8 +646,8 @@ class RSKEL2050App(tk.Tk):
             self.poll_thread.join(timeout=1.0)
         self.poll_thread = None
         if self.device is not None:
-            if self.device.is_open:
-                if self.safe_disconnect_var.get():
+            if send_close_commands and self.device.is_open:
+                if self.safe_disconnect_var.get() and not skip_safe_disconnect:
                     try:
                         self.device.set_input(False)
                     except Exception:
@@ -693,7 +715,7 @@ class RSKEL2050App(tk.Tk):
                     pending_errors.append(("Connection Error", f"Failed to connect on {port}:\n{err_msg}"))
                 elif kind == "serial_lost":
                     err_msg = str(payload)
-                    self._disconnect()
+                    self._disconnect(send_close_commands=False)
                     self.footer_var.set(f"Serial connection lost: {err_msg}")
                     pending_errors.append(("Serial Connection Lost", f"Device disconnected:\n{err_msg}"))
                 elif kind == "status":
@@ -833,6 +855,11 @@ class RSKEL2050App(tk.Tk):
         else:
             self.setpoint_label_var.set("SHORT Mode Active")
             self.hw_limit_var.set(f"Max {self.limits.i_max:.1f} A / {self.limits.p_max:.1f} W")
+        is_short = mode == "SHORT"
+        if self.setpoint_entry is not None:
+            self.setpoint_entry.configure(state="disabled" if is_short else "normal")
+        if self.apply_setpoint_btn is not None:
+            self.apply_setpoint_btn.configure(state="disabled" if is_short else "normal")
         self._refresh_preset_buttons()
 
     def _refresh_snapshot_now(self) -> None:
@@ -1029,7 +1056,10 @@ class RSKEL2050App(tk.Tk):
 
         def save_action() -> None:
             idx = int(slot_var.get()) - 1
-            self.presets.setdefault(mode, list(DEFAULT_PRESETS[mode]))[idx] = {
+            mode_presets = self.presets.setdefault(mode, list(DEFAULT_PRESETS[mode]))
+            while len(mode_presets) <= idx:
+                mode_presets.append({"label": "-", "value": 0.0})
+            mode_presets[idx] = {
                 "label": label_var.get().strip() or f"{val:g}",
                 "value": val,
             }
@@ -1232,6 +1262,19 @@ class RSKEL2050App(tk.Tk):
         except ValueError:
             messagebox.showerror("Invalid Dwell", "Safety OFF dwell must be a positive number (e.g. 1.0).")
             return
+        for idx, step in enumerate(self.seq_steps, start=1):
+            m = str(step["mode"]).upper()
+            if m in MODE_META:
+                _lbl, unit, _attr, min_attr, max_attr = MODE_META[m]
+                lo = getattr(self.limits, min_attr)
+                hi = getattr(self.limits, max_attr)
+                val = float(step["value"])
+                if not (lo <= val <= hi):
+                    messagebox.showerror(
+                        "Step Outside Limits",
+                        f"Step #{idx} ({m} {val:g} {unit}) is outside hardware limits ({lo:.3f} – {hi:.3f} {unit}).",
+                    )
+                    return
         self._set_seq_running_ui(True)
         self.seq_runner.start(self.seq_steps, repeats, dwell, self.seq_safe_stop_var.get())
 
@@ -1264,6 +1307,7 @@ class RSKEL2050App(tk.Tk):
             self.log_text.delete("1.0", "end")
 
     def _on_close(self) -> None:
+        skip_safe_disconnect = False
         if self.device is not None and self.device.is_open and self.input_status_var.get() == "ON":
             choice = messagebox.askyesnocancel(
                 "Load Input Still ON",
@@ -1285,8 +1329,10 @@ class RSKEL2050App(tk.Tk):
                     self.device.set_input(False)
                 except Exception:
                     pass
+            else:
+                skip_safe_disconnect = True
         self._stop_csv_logging()
-        self._disconnect()
+        self._disconnect(skip_safe_disconnect=skip_safe_disconnect)
         self.destroy()
 
 

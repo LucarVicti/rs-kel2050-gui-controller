@@ -94,15 +94,17 @@ def _build_overview_controls(app: RSKEL2050App, page: ttk.Frame) -> None:
     ttk.Label(ctrl, textvariable=app.setpoint_label_var).grid(row=2, column=0, sticky="w")
     ttk.Label(ctrl, text="Hardware Protection Limit").grid(row=2, column=1, sticky="w", padx=(10, 0))
 
-    ttk.Entry(ctrl, textvariable=app.setpoint_var, style="Field.TEntry", width=18).grid(row=3, column=0, sticky="ew", pady=(4, 8))
+    app.setpoint_entry = ttk.Entry(ctrl, textvariable=app.setpoint_var, style="Field.TEntry", width=18)
+    app.setpoint_entry.grid(row=3, column=0, sticky="ew", pady=(4, 8))
     ttk.Label(ctrl, textvariable=app.hw_limit_var, style="Subtle.TLabel").grid(row=3, column=1, sticky="w", padx=(10, 0), pady=(4, 8))
 
-    ttk.Button(
+    app.apply_setpoint_btn = ttk.Button(
         ctrl,
         text="Apply Setpoint",
         style="Primary.TButton",
         command=lambda: app.run_action(app._apply_setpoint, "Setpoint applied"),
-    ).grid(row=4, column=0, columnspan=2, sticky="ew", pady=(0, 8))
+    )
+    app.apply_setpoint_btn.grid(row=4, column=0, columnspan=2, sticky="ew", pady=(0, 8))
 
     ttk.Label(ctrl, text="Quick Presets (active mode)", style="Section.TLabel").grid(row=5, column=0, columnspan=2, sticky="w", pady=(4, 6))
     preset_frame = ttk.Frame(ctrl, style="Card.TFrame")
@@ -152,5 +154,3 @@ def _build_live_chart_panel(app: RSKEL2050App, page: ttk.Frame) -> None:
     app.live_chart = LiveChart(chart_box, max_points=400, height=105)
     app.live_chart.apply_theme(app._theme_colors)
     app.live_chart.grid(row=1, column=0, sticky="nsew")
-
-    return page

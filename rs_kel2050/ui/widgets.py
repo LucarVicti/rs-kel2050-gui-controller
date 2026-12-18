@@ -70,12 +70,6 @@ class CommLed(tk.Canvas):
             self._state = "idle" if self._state == "pulse" else "pulse"
             self._redraw()
 
-    def _finish_pulse(self) -> None:
-        self._pulse_after_id = None
-        if self._state == "pulse":
-            self._state = "idle"
-            self._redraw()
-
     def _redraw(self) -> None:
         fill = self._colors.get(self._state, self._colors["off"])
         self.itemconfigure(self._oval, fill=fill, outline=self._colors["ring"])
@@ -156,12 +150,13 @@ class LiveChart(tk.Canvas):
         for key in active:
             vals = list(self._samples[key])
             vmin, vmax = min(vals), max(vals)
+            flat = (vmax - vmin) < 1e-6
             span = max(vmax - vmin, 1e-3)
             n = len(vals)
             pts: list[float] = []
             for idx, val in enumerate(vals):
                 x = pad_x + (idx / max(n - 1, 1)) * (w - 2 * pad_x)
-                y = (h - pad_y) - ((val - vmin) / span) * (h - 2 * pad_y)
+                y = (h / 2.0) if flat else (h - pad_y) - ((val - vmin) / span) * (h - 2 * pad_y)
                 pts.extend((x, y))
             self.create_line(*pts, fill=self._colors[key], width=2, smooth=False)
             lbl = f"{key}: {vals[-1]:.2f}"
