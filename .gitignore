@@ -17,6 +17,7 @@ env/
 # Build artifacts
 build/
 dist/
+release/
 *.spec
 *.egg-info/
 
